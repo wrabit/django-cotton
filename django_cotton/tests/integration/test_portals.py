@@ -209,6 +209,19 @@ class PortalRenderTests(CottonTestCase):
             response = self.client.get("/view/")
             self.assertEqual(response.content.decode().strip(), "body")
 
+    def test_explicit_closing_destination_mid_template(self):
+        # Used to fail with "Invalid block tag endcotton:portal" whenever the
+        # destination was not the last thing in the template.
+        self.create_template("cotton/closer.html", """<c-portal to="head">[x]</c-portal>""")
+        self.create_template(
+            "portal_explicit_close_view.html",
+            """<head><c-portal name="head"></c-portal></head><body><c-closer /></body>""",
+            "view/",
+        )
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, "<head>[x]</head><body></body>")
+
     def test_works_with_render_to_string(self):
         self.create_template(
             "portal_string.html",

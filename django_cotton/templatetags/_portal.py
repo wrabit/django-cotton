@@ -29,10 +29,11 @@ def cotton_portal(parser, token):
 
     if "name" in attrs:
         # Allow the explicit closing form `<c-portal name="x"></c-portal>`.
+        # The parser keeps its tokens reversed, so the next one is at the end.
         if (
             parser.tokens
-            and parser.tokens[0].token_type == TokenType.BLOCK
-            and parser.tokens[0].contents.strip() == _END_TAG
+            and parser.tokens[-1].token_type == TokenType.BLOCK
+            and parser.tokens[-1].contents.strip() == _END_TAG
         ):
             parser.delete_first_token()
         return PortalDestinationNode(attrs["name"])

@@ -1,5 +1,5 @@
 import re
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 
 class Tag:
@@ -29,14 +29,29 @@ class Tag:
         else:
             return self.html
 
+    def _attr_value(self, name: str) -> Optional[str]:
+        """Return the quoted value of the attribute called exactly `name`.
+
+        Attributes are tokenised with `attr_pattern`, so a longer name such as
+        `data-name="x"` is not mistaken for `name="x"`.
+        """
+        for match in self.attr_pattern.finditer(self.attrs):
+            key, _quote, value, _unquoted_value = match.groups()
+            if key == name:
+                return value
+        return None
+
+    def _has_attr(self, name: str) -> bool:
+        """Return True when an attribute called exactly `name` is present."""
+        return any(match.group(1) == name for match in self.attr_pattern.finditer(self.attrs))
+
     def _process_slot(self) -> str:
         """Convert a c-slot tag to a Django template slot tag"""
         if self.is_closing:
             return "{% endcotton:slot %}"
-        name_match = re.search(r'name=(["\'])(.*?)\1', self.attrs, re.DOTALL)
-        if not name_match:
+        slot_name = self._attr_value("name")
+        if slot_name is None:
             raise ValueError(f"c-slot tag must have a name attribute: {self.html}")
-        slot_name = name_match.group(2)
         return f"{{% cotton:slot {slot_name} %}}"
 
     def _process_portal(self) -> str:
@@ -44,15 +59,15 @@ class Tag:
         <c-portal to="x">...</c-portal> -> {% cotton:portal to="x" %}...{% endcotton:portal %}"""
         if self.is_closing:
             return "{% endcotton:portal %}"
-        to = re.search(r'\bto=(["\'])(.*?)\1', self.attrs, re.DOTALL)
-        name = re.search(r'\bname=(["\'])(.*?)\1', self.attrs, re.DOTALL)
-        if to:
+        to = self._attr_value("to")
+        name = self._attr_value("name")
+        if to is not None:
             if self.is_self_closing:
                 raise ValueError(f"c-portal with to= needs content to send: {self.html}")
-            multiple = " multiple" if re.search(r"\bmultiple\b", self.attrs) else ""
-            return f'{{% cotton:portal to="{to.group(2)}"{multiple} %}}'
-        if name:
-            return f'{{% cotton:portal name="{name.group(2)}" %}}'
+            multiple = " multiple" if self._has_attr("multiple") else ""
+            return f'{{% cotton:portal to="{to}"{multiple} %}}'
+        if name is not None:
+            return f'{{% cotton:portal name="{name}" %}}'
         raise ValueError(f'c-portal needs either name="..." or to="...": {self.html}')
 
     def _process_component(self) -> str:

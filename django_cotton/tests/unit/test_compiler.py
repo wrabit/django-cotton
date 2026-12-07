@@ -145,6 +145,35 @@ class CompilerUnitTests(unittest.TestCase):
 
         self.assertIn("c-slot tag must have a name attribute:", str(cm.exception))
 
+    def test_slot_name_ignores_similar_attribute_names(self):
+        """An attribute such as `data-name` must not be read as the slot name."""
+        compiled = get_compiled('<c-slot data-name="wrong" name="right">content</c-slot>')
+
+        self.assertIn("{% cotton:slot right %}", compiled)
+        self.assertNotIn("cotton:slot wrong", compiled)
+
+    def test_slot_name_is_read_before_a_similar_attribute(self):
+        compiled = get_compiled('<c-slot name="right" data-name="wrong">content</c-slot>')
+
+        self.assertIn("{% cotton:slot right %}", compiled)
+
+    def test_portal_target_ignores_similar_attribute_names(self):
+        compiled = get_compiled('<c-portal data-to="wrong" to="right">content</c-portal>')
+
+        self.assertIn('{% cotton:portal to="right" %}', compiled)
+        self.assertNotIn('to="wrong"', compiled)
+
+    def test_portal_name_ignores_similar_attribute_names(self):
+        compiled = get_compiled('<c-portal data-name="wrong" name="right" />')
+
+        self.assertIn('{% cotton:portal name="right" %}', compiled)
+        self.assertNotIn('name="wrong"', compiled)
+
+    def test_portal_multiple_flag_is_read(self):
+        compiled = get_compiled('<c-portal to="right" multiple>content</c-portal>')
+
+        self.assertIn('{% cotton:portal to="right" multiple %}', compiled)
+
     def test_unquoted_attrs_preserved_in_compilation(self):
         """Unquoted attrs should stay unquoted when HTML is compiled to template tag"""
         compiled = get_compiled('<c-test disabled=True count=5 />')

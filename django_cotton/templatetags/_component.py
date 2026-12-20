@@ -349,16 +349,16 @@ class CottonComponentNode(Node):
         return output
 
     def _get_cached_template(self, context, attrs):
-        cache = context.render_context.get(self)
-        if cache is None:
-            cache = context.render_context[self] = {}
+        # Shared by the whole render. render_context is scoped to the template
+        # being rendered, so a component nested in another one never hit it.
+        cache = get_cotton_data(context).setdefault("templates", {})
 
         template_path = self._generate_component_template_path(self.component_name, attrs.get("is"))
 
         if template_path in cache:
             return cache[template_path]
 
-        # The render_context cache above only lives for a single render, so for
+        # The cache above only lives for a single render, so for
         # '<name>/index.html'-style components the primary-path probe below would
         # raise TemplateDoesNotExist on every render. Memoize the *resolved path*
         # (not the template object) per node: the exception is paid once per

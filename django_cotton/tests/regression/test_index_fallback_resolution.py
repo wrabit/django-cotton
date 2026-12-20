@@ -2,14 +2,14 @@
 Regression tests for component template path resolution.
 
 ``CottonComponentNode._get_cached_template`` probes ``<name>.html`` first and
-falls back to ``<name>/index.html``. Its template cache lives in
-``context.render_context``, which only exists for a single render, so
-index-style components used to raise and catch ``TemplateDoesNotExist`` on
-*every* render. The resolved path is now memoized on the node itself
+falls back to ``<name>/index.html``. Its template cache only exists for a
+single render, so index-style components used to raise and catch
+``TemplateDoesNotExist`` on *every* render. The resolved path is now memoized
+on the node itself
 (``_resolved_paths``), which lives as long as the compiled template.
 
 These tests render the same compiled ``Template`` twice — a fresh
-``render_context`` each time, as in production — so they exercise both the
+context each time, as in production — so they exercise both the
 first resolution and the memoized second render. The missing-component test
 guards the edge where a failed resolution must not be memoized as a success.
 """

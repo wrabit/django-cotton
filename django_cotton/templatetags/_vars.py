@@ -100,7 +100,7 @@ class CottonVarsNode(Node):
             if var.key in attrs.exclude_unprocessable():
                 continue
             # Slot content overrides the default
-            if var.exclude_key in slots:
+            if var.accessible_key in slots:
                 continue
 
             value = self._resolve_default(var, context)

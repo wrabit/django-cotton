@@ -62,6 +62,28 @@ class SlotTests(CottonTestCase):
             self.assertTrue("named_slot 1: 'named slot 1'" in response.content.decode())
             self.assertTrue("named_slot 2: ''" in response.content.decode())
 
+    def test_hyphenated_slot_name_is_available_as_snake_case(self):
+        self.create_template(
+            "hyphenated_slot_view.html",
+            """
+                <c-hyphenated-slot>
+                    <c-slot name="card-header">Title</c-slot>
+                    body
+                </c-hyphenated-slot>
+            """,
+            "view/",
+        )
+
+        self.create_template(
+            "cotton/hyphenated_slot.html",
+            """<header>{{ card_header }}</header>{{ slot }}""",
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, "<header>Title</header>")
+            self.assertContains(response, "body")
+
     def test_vars_are_converted_to_vars_frame_tags(self):
         compiled = get_compiled(
             """<c-vars var1="string with space" />

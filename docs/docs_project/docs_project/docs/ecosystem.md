@@ -10,6 +10,7 @@ Pre-built UI kits and component sets you can drop into a Cotton project.
 - **[shadcn-django](https://github.com/SarthakJariwala/shadcn-django)** by Sarthak Jariwala. Copy-paste shadcn/ui components for Django, built with Tailwind and Alpine and HTMX-friendly. [GitHub](https://github.com/SarthakJariwala/shadcn-django) · [Website](https://shadcn-django.com)
 - **[labb](https://github.com/labbhq/labb)** by labbhq. A large Tailwind and daisyUI 5 component library. [GitHub](https://github.com/labbhq/labb) · [PyPI](https://pypi.org/project/labbui/) · [Website](https://labb.io)
 - **[django-basecoat](https://github.com/IgnaceMaes/django-basecoat)** by Ignace Maes. Ready-made Basecoat (shadcn/ui) components for Django, powered by Cotton. [GitHub](https://github.com/IgnaceMaes/django-basecoat) · [PyPI](https://pypi.org/project/django-basecoat/)
+- **[django-cotton-paymos](https://github.com/Paymos-labs/django-cotton-paymos)** by Paymos Labs. Reusable Django Cotton components for crypto checkout buttons, invoice status badges, accepted stablecoin and network selectors, payment summaries, and RFC 9457 error alerts, backed by a Paymos Merchant API client and HMAC-SHA256 webhook verifier. [GitHub](https://github.com/Paymos-labs/django-cotton-paymos) · [Website](https://paymos.io/)
 
 ## Icons {#icons}
 

@@ -1093,3 +1093,114 @@ class AttributeInjectionTests(CottonTestCase):
         with self.settings(ROOT_URLCONF=self.url_conf()):
             response = self.client.get("/view/")
             self.assertContains(response, "<div :open></div>")
+
+
+class TemplateTagsBetweenAttributesTests(CottonTestCase):
+    def test_template_tag_between_attributes(self):
+        self.create_template(
+            "cotton/tag_between_attrs.html",
+            """<button {{ attrs }}>{% if disabled %}off{% else %}on{% endif %}</button>""",
+        )
+
+        self.create_template(
+            "tag_between_attrs_view.html",
+            """
+                <c-tag-between-attrs {% if busy %}disabled{% endif %} class="a" />
+                <c-tag-between-attrs {% if not busy %}disabled{% endif %} class="b" />
+            """,
+            "view/",
+            context={"busy": True},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<button class="a" disabled>off</button>')
+            self.assertContains(response, '<button class="b">on</button>')
+
+    def test_several_attributes_inside_a_template_tag(self):
+        self.create_template(
+            "cotton/attrs_in_tag.html",
+            """<c-vars method="get" /><a {{ attrs }}>{{ method }} {{ slot }}</a>""",
+        )
+
+        self.create_template(
+            "attrs_in_tag_view.html",
+            """
+                <c-attrs-in-tag
+                    {% if url %}href="{{ url }}" method="post"{% else %}aria-disabled="true"{% endif %}
+                >go</c-attrs-in-tag>
+                <c-attrs-in-tag
+                    {% if missing %}
+                        href="{{ url }}"
+                    {% else %}
+                        aria-disabled="true"
+                    {% endif %}
+                >stay</c-attrs-in-tag>
+            """,
+            "view/",
+            context={"url": "/items/"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<a href="/items/">post go</a>')
+            self.assertContains(response, '<a aria-disabled="true">get stay</a>')
+
+    def test_attribute_inside_a_template_tag_matches_one_outside(self):
+        self.create_template(
+            "cotton/attr_parity.html",
+            """<i {{ attrs }}>{{ title }}</i>""",
+        )
+
+        self.create_template(
+            "attr_parity_view.html",
+            """
+                <c-attr-parity title="{{ title }}" />
+                <c-attr-parity {% if True %}title="{{ title }}"{% endif %} />
+            """,
+            "view/",
+            context={"title": 'Tom & "Jerry"'},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(
+                response,
+                '<i title="Tom &amp; &quot;Jerry&quot;">Tom &amp; &quot;Jerry&quot;</i>',
+                count=2,
+            )
+
+    def test_attributes_around_a_template_tag_keep_working(self):
+        self.create_template(
+            "cotton/attrs_around_tag.html",
+            """<p {{ attrs }}>{{ count|add:1 }} {{ leaked|default:"isolated" }}</p>""",
+        )
+
+        self.create_template(
+            "attrs_around_tag_view.html",
+            """<c-attrs-around-tag :count="n" {% if a %}x{% endif %} id="i" {{ extra }} only />""",
+            "view/",
+            context={"n": 2, "a": True, "extra": "data-y", "leaked": "leaked"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<p count="2" id="i" x data-y>3 isolated</p>')
+
+    def test_output_of_a_template_tag_between_attributes_is_not_evaluated(self):
+        self.create_template(
+            "cotton/attrs_not_evaluated.html",
+            """<p {{ attrs }}></p>""",
+        )
+
+        self.create_template(
+            "attrs_not_evaluated_view.html",
+            """<c-attrs-not-evaluated {{ extra }} {% if True %}:b="secret"{% endif %} />""",
+            "view/",
+            context={"extra": "a={{secret}}", "secret": "s3cret"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<p a="{{secret}}" :b="secret"></p>')
+            self.assertNotContains(response, "s3cret")

@@ -1,15 +1,27 @@
 import re
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple
 
 
 class Tag:
+    # A quoted value and an unquoted one must not overlap, or a tag that never
+    # closes takes twice as long to reject with every attribute it has. Only a
+    # quoted value may be followed by the next attribute without a space, which
+    # is what `a="1"{% else %}b="2"{% endif %}` looks like to the compiler.
+    _key = r"[^\s/>\"'=<>`]+"
+    _quoted = r"(?:\"[^\"]*\"|'[^']*')"
+    _unquoted = r"(?![\"'])\S+"
     tag_pattern = re.compile(
-        r"<(/?)c-([^\s/>]+)((?:\s+[^\s/>\"'=<>`]+(?:\s*=\s*(?:\"[^\"]*\"|'[^']*'|\S+))?)*)\s*(/?)\s*>",
+        rf"<(/?)c-([^\s/>]+)((?:\s+{_key}(?:\s*=\s*(?:{_unquoted}|{_quoted}"
+        rf"(?:{_key}\s*=\s*{_quoted})*(?:{_key}(?:\s*=\s*{_unquoted})?)?))?)*)"
+        r"\s*(/?)\s*>",
         re.DOTALL,
     )
     attr_pattern = re.compile(r'([^\s/>\"\'=<>`]+)(?:\s*=\s*(?:(["\'])(.*?)\2|(\S+)))?', re.DOTALL)
+    placeholder_pattern = re.compile(r"__COTTON_IGNORE_(\d+)__")
+    template_tag_pattern = re.compile(r"{%\s*(\w+)")
 
-    def __init__(self, match: re.Match):
+    def __init__(self, match: re.Match, ignorables: Sequence[Tuple[str, str]] = ()):
+        self.ignorables = ignorables
         self.html = match.group(0)
         self.tag_name = f"c-{match.group(2)}"
         self.attrs = match.group(3) or ""
@@ -81,14 +93,38 @@ class Tag:
             return f"{opening_tag}{extracted_attrs}{{% endcotton %}}"
         return f"{opening_tag}{extracted_attrs}"
 
+    def _template_tags(self, text: str) -> List[str]:
+        """Names of the template tags written in `text`, '' for a variable."""
+        names = []
+        for index in self.placeholder_pattern.findall(text):
+            tag = self.template_tag_pattern.match(self.ignorables[int(index)][1])
+            names.append(tag.group(1) if tag else "")
+        return names
+
     def _process_attributes(self) -> Tuple[str, str]:
         """Process attributes - nested tag support now handles template tags"""
         processed_attrs = []
         extracted_attrs = []
 
-        for match in self.attr_pattern.finditer(self.attrs):
+        matches = list(self.attr_pattern.finditer(self.attrs))
+        # Template code in a value belongs to that value. Anywhere else it stands
+        # between the attributes, as in `{% if x %}disabled{% endif %}`.
+        tags = [self._template_tags(m.group(1) + (m.group(4) or "")) for m in matches]
+        block_tags = {name[3:] for names in tags for name in names if name.startswith("end")}
+        depth = 0
+
+        for match, names in zip(matches, tags):
             key, quote, value, unquoted_value = match.groups()
-            if value is None and unquoted_value is None:
+            in_template_code = depth > 0 or self.placeholder_pattern.search(key)
+            for name in names:
+                if name.startswith("end"):
+                    depth = max(depth - 1, 0)
+                elif name in block_tags:
+                    depth += 1
+            if in_template_code:
+                # Left for the template engine, which renders it at render time
+                extracted_attrs.append(match.group(0))
+            elif value is None and unquoted_value is None:
                 # Boolean attribute (no value)
                 processed_attrs.append(key)
             elif value is not None:
@@ -100,7 +136,10 @@ class Tag:
                 processed_attrs.append(f'{key}={unquoted_value}')
 
         attrs_str = " ".join(processed_attrs)
-        return " " + attrs_str if attrs_str else "", "".join(extracted_attrs)
+        extracted = " ".join(extracted_attrs)
+        if extracted:
+            extracted = f"{{% cotton:attrs %}}{extracted}{{% endcotton:attrs %}}"
+        return " " + attrs_str if attrs_str else "", extracted
 
 
 class CottonCompiler:
@@ -124,7 +163,7 @@ class CottonCompiler:
             r"{{.*?}}|{%.*?%})",
             re.DOTALL,
         )
-        self.placeholder_pattern = re.compile(r"__COTTON_IGNORE_(\d+)__")
+        self.placeholder_pattern = Tag.placeholder_pattern
         self.cotton_verbatim_pattern = re.compile(
             r"{%\s*cotton:verbatim\s*%}(.*?){%\s*endcotton:verbatim\s*%}", re.DOTALL
         )
@@ -153,10 +192,10 @@ class CottonCompiler:
         # One pass: a str.replace per placeholder is quadratic on large templates
         return self.placeholder_pattern.sub(restore, html)
 
-    def replace_tags(self, html: str) -> str:
+    def replace_tags(self, html: str, ignorables: Sequence[Tuple[str, str]] = ()) -> str:
         def replace(match):
             try:
-                return Tag(match).get_template_tag()
+                return Tag(match, ignorables).get_template_tag()
             except ValueError as e:
                 line_number = html.count("\n", 0, match.start()) + 1
                 raise ValueError(f"Error in template at line {line_number}: {str(e)}") from e
@@ -191,7 +230,7 @@ class CottonCompiler:
         """Putting it all together"""
         processed_html, ignorables = self.exclude_ignorables(html)
         vars_content, processed_html = self.process_c_vars(processed_html)
-        processed_html = self.replace_tags(processed_html)
+        processed_html = self.replace_tags(processed_html, ignorables)
         processed_html = self.restore_ignorables(processed_html, ignorables)
         if vars_content:
             vars_content = self.restore_ignorables(vars_content, ignorables)

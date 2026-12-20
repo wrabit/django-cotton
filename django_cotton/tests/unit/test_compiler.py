@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from django_cotton.compiler_regex import CottonCompiler
@@ -204,3 +205,50 @@ class CompilerUnitTests(unittest.TestCase):
         self.assertIn('count=42', compiled)
         self.assertNotIn('enabled="True"', compiled)
         self.assertNotIn('count="42"', compiled)
+
+    def test_template_tag_between_attrs_moves_into_attrs_tag(self):
+        compiled = get_compiled('<c-test {% if busy %}disabled{% endif %} class="a" />')
+        self.assertEqual(
+            compiled,
+            '{% cotton test class="a" %}{% cotton:attrs %}{% if busy %}disabled{% endif %}'
+            "{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_template_tag_right_after_a_quoted_value(self):
+        compiled = get_compiled('<c-test {% if x %}a="1"{% else %}b="2 3"{% endif %}>t</c-test>')
+        self.assertEqual(
+            compiled,
+            '{% cotton test %}{% cotton:attrs %}{% if x %}a="1" {% else %}b="2 3" {% endif %}'
+            "{% endcotton:attrs %}t{% endcotton %}",
+        )
+
+    def test_attrs_around_template_tags_stay_on_the_component(self):
+        compiled = get_compiled(
+            '<c-test :items="rows" {% if a %} x {% endif %} :count="n" {{ extra }} only />'
+        )
+        self.assertEqual(
+            compiled,
+            '{% cotton test :items="rows" :count="n" only %}{% cotton:attrs %}'
+            "{% if a %} x {% endif %} {{ extra }}{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_attributes_without_a_space_between_them(self):
+        self.assertEqual(
+            get_compiled("""<c-test a="1"b='2'c d=3 />"""),
+            """{% cotton test a="1" b='2' c d=3 %}{% endcotton %}""",
+        )
+
+    def test_template_tag_in_a_value_stays_in_the_value(self):
+        source = '<c-test a={{ a }} b="{% if x %}1{% endif %}" c={% if x %}1{% endif %} />'
+        self.assertEqual(
+            get_compiled(source),
+            '{% cotton test a={{ a }} b="{% if x %}1{% endif %}" c={% if x %}1{% endif %} %}'
+            "{% endcotton %}",
+        )
+
+    def test_unclosed_tag_is_rejected_in_linear_time(self):
+        """Each quoted value used to match two ways, so this took 2**24 steps."""
+        source = "<c-test " + 'a="1" ' * 24
+        start = time.perf_counter()
+        self.assertEqual(get_compiled(source), source)
+        self.assertLess(time.perf_counter() - start, 1)

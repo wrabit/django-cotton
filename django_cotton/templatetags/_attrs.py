@@ -4,6 +4,9 @@ from django.utils.safestring import mark_safe
 from django_cotton.compiler_regex import Tag
 from django_cotton.utils import get_cotton_data
 
+# `&` is left alone, it belongs to what is escaped already
+_ESCAPES = str.maketrans({"<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#x27;"})
+
 
 def cotton_attrs(parser, token):
     nodelist = parser.parse(("endcotton:attrs",))
@@ -31,8 +34,13 @@ class CottonAttrsNode(Node):
         # it again would run whatever a variable in it happened to contain.
         for match in Tag.attr_pattern.finditer(self.nodelist.render(context)):
             key, _quote, value, unquoted_value = match.groups()
+            if key.startswith("::"):
+                key = key[1:]  # as on the component tag
             if value is None and unquoted_value is None:
                 attrs[key] = True
             else:
-                attrs[key] = mark_safe(unquoted_value if value is None else value)
+                # What is safe between attributes is not yet safe as text: `{{ attrs }}`
+                # prints `title="<b>"`, and the component may print `{{ title }}`.
+                value = unquoted_value if value is None else value
+                attrs[key] = mark_safe(value.translate(_ESCAPES))
         return ""

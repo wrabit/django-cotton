@@ -246,9 +246,54 @@ class CompilerUnitTests(unittest.TestCase):
             "{% endcotton %}",
         )
 
-    def test_unclosed_tag_is_rejected_in_linear_time(self):
-        """Each quoted value used to match two ways, so this took 2**24 steps."""
-        source = "<c-test " + 'a="1" ' * 24
-        start = time.perf_counter()
-        self.assertEqual(get_compiled(source), source)
-        self.assertLess(time.perf_counter() - start, 1)
+    def test_unquoted_value_that_opens_a_block_moves_with_the_block(self):
+        """The block would be cut in half if only its tail were moved."""
+        compiled = get_compiled('<c-test id="i" a={% if x %}1 b{% endif %} c />')
+        self.assertEqual(
+            compiled,
+            '{% cotton test id="i" c %}{% cotton:attrs %}a={% if x %}1 b{% endif %}'
+            "{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_nested_blocks_between_attributes_stay_together(self):
+        compiled = get_compiled(
+            '<c-test {% if x %}{% if y %}a{% endif %} b="1"{% else %}c{% endif %} d />'
+        )
+        self.assertEqual(
+            compiled,
+            '{% cotton test d %}{% cotton:attrs %}{% if x %}{% if y %}a{% endif %} b="1" '
+            "{% else %}c{% endif %}{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_stray_characters_after_a_quoted_value_are_tolerated(self):
+        for source, expected in (
+            ("""<c-test a="1"" b />""", """{% cotton test a="1" b %}{% endcotton %}"""),
+            ("""<c-test a="1"b"c" />""", """{% cotton test a="1" b c %}{% endcotton %}"""),
+            ("""<c-test a='it's' />""", """{% cotton test a='it' s %}{% endcotton %}"""),
+            ("""<c-test a="1"= b />""", """{% cotton test a="1" b %}{% endcotton %}"""),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(get_compiled(source), expected)
+
+    def test_self_closing_right_after_an_attribute_without_a_space(self):
+        self.assertEqual(
+            get_compiled('<c-test a="1"b/>'), '{% cotton test a="1" b %}{% endcotton %}'
+        )
+        self.assertEqual(
+            get_compiled('<c-test a="1"{% if x %} b{% endif %}/>'),
+            '{% cotton test a="1" %}{% cotton:attrs %}{% if x %} b{% endif %}'
+            "{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_unclosed_tag_is_rejected_quickly(self):
+        """Each attribute used to match two ways, so 24 of them took 2**24 steps."""
+        for name, source in (
+            ("quoted", "<c-test " + 'a="1" ' * 24),
+            ("without spaces", '<c-test a="1"' + 'b="2"' * 2000),
+            ("one long name", '<c-test a="1"' + "b" * 5000),
+            ("whitespace", "<c-test" + " " * 40000),
+        ):
+            with self.subTest(name):
+                start = time.perf_counter()
+                self.assertEqual(get_compiled(source), source)
+                self.assertLess(time.perf_counter() - start, 1)

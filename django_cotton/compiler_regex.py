@@ -1,19 +1,20 @@
 import re
-from typing import List, Optional, Sequence, Tuple
+from typing import List, Optional, Sequence, Set, Tuple
 
 
 class Tag:
-    # A quoted value and an unquoted one must not overlap, or a tag that never
-    # closes takes twice as long to reject with every attribute it has. Only a
-    # quoted value may be followed by the next attribute without a space, which
-    # is what `a="1"{% else %}b="2"{% endif %}` looks like to the compiler.
+    # Every attribute has to match in exactly one way, or a tag that never closes
+    # takes twice as long to reject with each attribute it has. So a value is
+    # unquoted only if it does not start with a complete quoted one, and what may
+    # follow a closing quote without a space, as in `a="1"{% else %}b="2"`, is
+    # taken one character or one quoted value at a time.
     _key = r"[^\s/>\"'=<>`]+"
     _quoted = r"(?:\"[^\"]*\"|'[^']*')"
-    _unquoted = r"(?![\"'])\S+"
+    _unquoted = rf"(?!{_quoted})\S+"
+    _glued = rf"(?=[^\s>])(?:[^\s/>=]|/(?!\s*>)|\s*=\s*{_quoted}|=(?!\s*{_quoted}))*"
     tag_pattern = re.compile(
-        rf"<(/?)c-([^\s/>]+)((?:\s+{_key}(?:\s*=\s*(?:{_unquoted}|{_quoted}"
-        rf"(?:{_key}\s*=\s*{_quoted})*(?:{_key}(?:\s*=\s*{_unquoted})?)?))?)*)"
-        r"\s*(/?)\s*>",
+        rf"<(/?)c-([^\s/>]+)((?:\s+{_key}(?:\s*=\s*(?:{_quoted}(?:{_glued})?|{_unquoted}))?)*)"
+        r"\s*(?:(/)\s*)?>",
         re.DOTALL,
     )
     attr_pattern = re.compile(r'([^\s/>\"\'=<>`]+)(?:\s*=\s*(?:(["\'])(.*?)\2|(\S+)))?', re.DOTALL)
@@ -101,27 +102,43 @@ class Tag:
             names.append(tag.group(1) if tag else "")
         return names
 
+    def _between_attributes(self, matches: List[re.Match]) -> Set[re.Match]:
+        """The matches that are template code between the attributes, as in
+        `{% if x %}disabled{% endif %}`, or stand inside of it.
+
+        Template code in a value belongs to that value, unless it opens a block
+        there which ends further on, as in `x={% if a %}1 2{% endif %}`.
+        """
+        outside_quotes = [m.group(1) + (m.group(4) or "") for m in matches]
+        if not self.placeholder_pattern.search(" ".join(outside_quotes)):
+            return set()
+
+        tags = [self._template_tags(text) for text in outside_quotes]
+        block_tags = {name[3:] for names in tags for name in names if name.startswith("end")}
+        between = set()
+        depth = 0
+        for match, names in zip(matches, tags):
+            was_open = depth > 0
+            for name in names:
+                if name.startswith("end"):
+                    depth = max(depth - 1, 0)
+                elif name in block_tags:
+                    depth += 1
+            if was_open or depth or self.placeholder_pattern.search(match.group(1)):
+                between.add(match)
+        return between
+
     def _process_attributes(self) -> Tuple[str, str]:
         """Process attributes - nested tag support now handles template tags"""
         processed_attrs = []
         extracted_attrs = []
 
         matches = list(self.attr_pattern.finditer(self.attrs))
-        # Template code in a value belongs to that value. Anywhere else it stands
-        # between the attributes, as in `{% if x %}disabled{% endif %}`.
-        tags = [self._template_tags(m.group(1) + (m.group(4) or "")) for m in matches]
-        block_tags = {name[3:] for names in tags for name in names if name.startswith("end")}
-        depth = 0
+        between = self._between_attributes(matches)
 
-        for match, names in zip(matches, tags):
+        for match in matches:
             key, quote, value, unquoted_value = match.groups()
-            in_template_code = depth > 0 or self.placeholder_pattern.search(key)
-            for name in names:
-                if name.startswith("end"):
-                    depth = max(depth - 1, 0)
-                elif name in block_tags:
-                    depth += 1
-            if in_template_code:
+            if match in between:
                 # Left for the template engine, which renders it at render time
                 extracted_attrs.append(match.group(0))
             elif value is None and unquoted_value is None:

@@ -1,7 +1,7 @@
 import copy
 
 from django.conf import settings
-from django.template import Context, Template
+from django.template import Context, Template, TemplateSyntaxError
 
 from django_cotton.tests.utils import CottonTestCase
 from django_cotton.tests.utils import get_compiled
@@ -1093,3 +1093,224 @@ class AttributeInjectionTests(CottonTestCase):
         with self.settings(ROOT_URLCONF=self.url_conf()):
             response = self.client.get("/view/")
             self.assertContains(response, "<div :open></div>")
+
+
+class TemplateTagsBetweenAttributesTests(CottonTestCase):
+    def test_template_tag_between_attributes(self):
+        self.create_template(
+            "cotton/tag_between_attrs.html",
+            """<button {{ attrs }}>{% if disabled %}off{% else %}on{% endif %}</button>""",
+        )
+
+        self.create_template(
+            "tag_between_attrs_view.html",
+            """
+                <c-tag-between-attrs {% if busy %}disabled{% endif %} class="a" />
+                <c-tag-between-attrs {% if not busy %}disabled{% endif %} class="b" />
+            """,
+            "view/",
+            context={"busy": True},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<button class="a" disabled>off</button>')
+            self.assertContains(response, '<button class="b">on</button>')
+
+    def test_several_attributes_inside_a_template_tag(self):
+        self.create_template(
+            "cotton/attrs_in_tag.html",
+            """<c-vars method="get" /><a {{ attrs }}>{{ method }} {{ slot }}</a>""",
+        )
+
+        self.create_template(
+            "attrs_in_tag_view.html",
+            """
+                <c-attrs-in-tag
+                    {% if url %}href="{{ url }}" method="post"{% else %}aria-disabled="true"{% endif %}
+                >go</c-attrs-in-tag>
+                <c-attrs-in-tag
+                    {% if missing %}
+                        href="{{ url }}"
+                    {% else %}
+                        aria-disabled="true"
+                    {% endif %}
+                >stay</c-attrs-in-tag>
+            """,
+            "view/",
+            context={"url": "/items/"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<a href="/items/">post go</a>')
+            self.assertContains(response, '<a aria-disabled="true">get stay</a>')
+
+    def test_attribute_inside_a_template_tag_matches_one_outside(self):
+        self.create_template(
+            "cotton/attr_parity.html",
+            """<i {{ attrs }}>{{ title }}</i>""",
+        )
+
+        self.create_template(
+            "attr_parity_view.html",
+            """
+                <c-attr-parity title="{{ title }}" />
+                <c-attr-parity {% if True %}title="{{ title }}"{% endif %} />
+            """,
+            "view/",
+            context={"title": 'Tom & "Jerry"'},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(
+                response,
+                '<i title="Tom &amp; &quot;Jerry&quot;">Tom &amp; &quot;Jerry&quot;</i>',
+                count=2,
+            )
+
+    def test_attributes_around_a_template_tag_keep_working(self):
+        self.create_template(
+            "cotton/attrs_around_tag.html",
+            """<p {{ attrs }}>{{ count|add:1 }} {{ leaked|default:"isolated" }}</p>""",
+        )
+
+        self.create_template(
+            "attrs_around_tag_view.html",
+            """<c-attrs-around-tag :count="n" {% if a %}x{% endif %} id="i" {{ extra }} only />""",
+            "view/",
+            context={"n": 2, "a": True, "extra": "data-y", "leaked": "leaked"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<p count="2" id="i" x data-y>3 isolated</p>')
+
+    def test_output_of_a_template_tag_between_attributes_is_not_evaluated(self):
+        self.create_template(
+            "cotton/attrs_not_evaluated.html",
+            """<p {{ attrs }}></p>""",
+        )
+
+        self.create_template(
+            "attrs_not_evaluated_view.html",
+            """<c-attrs-not-evaluated {{ extra }} {% if True %}:b="secret"{% endif %} />""",
+            "view/",
+            context={"extra": "a={{secret}}", "secret": "s3cret"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, '<p a="{{secret}}" :b="secret"></p>')
+            self.assertNotContains(response, "s3cret")
+
+    def render(self, source, context=None):
+        self.create_template("between_attrs_view.html", source, "view/", context=context or {})
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            return self.client.get("/view/")
+
+    def test_forwarded_attrs_are_escaped_when_printed_as_text(self):
+        """`{{ attrs }}` is safe to print in a tag, its values are not safe as text."""
+        self.create_template(
+            "cotton/attrs_target.html", """<p title="{{ title }}">{{ title }}</p>"""
+        )
+        self.create_template("cotton/attrs_wrapper.html", """<c-attrs-target {{ attrs }} only />""")
+        self.create_template(
+            "cotton/attrs_wrapper_if.html",
+            """<c-attrs-target {% if True %}{{ attrs }}{% endif %} only />""",
+        )
+
+        titles = {
+            "<script>1</script>": "&lt;script&gt;1&lt;/script&gt;",
+            'x" onclick="y': "x&quot; onclick=&quot;y",
+            """x" y='z'""": "x&quot; y=&#x27;z&#x27;",
+        }
+        response = self.render(
+            """
+            {% for title in titles %}
+                <c-attrs-wrapper :title="title" />
+                <c-attrs-wrapper-if :title="title" />
+            {% endfor %}
+            """,
+            {"titles": list(titles)},
+        )
+        for title, escaped in titles.items():
+            with self.subTest(title=title):
+                self.assertContains(response, f'<p title="{escaped}">{escaped}</p>', count=2)
+
+    def test_value_inside_a_template_tag_is_escaped_once(self):
+        self.create_template("cotton/attrs_escaped_once.html", """<p>{{ title }}</p>""")
+
+        response = self.render(
+            """<c-attrs-escaped-once {% if True %}title="<b>it's {{ name }}</b>"{% endif %} />""",
+            {"name": "Tom & Jerry"},
+        )
+        self.assertContains(response, "<p>&lt;b&gt;it&#x27;s Tom &amp; Jerry&lt;/b&gt;</p>")
+
+    def test_attributes_from_a_loop(self):
+        self.create_template("cotton/attrs_loop.html", """<p {{ attrs }}>{{ data_a }}</p>""")
+
+        response = self.render(
+            """<c-attrs-loop {% for k, v in extra.items %}{{ k }}="{{ v }}"{% endfor %} />""",
+            {"extra": {"data-a": "1 2", "data-b": "3"}},
+        )
+        self.assertContains(response, '<p data-a="1 2" data-b="3">1 2</p>')
+
+    def test_dynamic_component_chosen_by_a_template_tag(self):
+        self.create_template("cotton/chosen_a.html", """[a {{ attrs }}]""")
+        self.create_template("cotton/chosen_b.html", """[b {{ attrs }}]""")
+
+        response = self.render(
+            """
+            {% for x in flags %}
+                <c-component {% if x %}is="chosen-a"{% else %}is="chosen-b"{% endif %} id="i" />
+            {% endfor %}
+            """,
+            {"flags": [True, False]},
+        )
+        self.assertContains(response, '[a id="i"]')
+        self.assertContains(response, '[b id="i"]')
+
+    def test_template_tag_replaces_an_attribute_of_the_same_name(self):
+        self.create_template("cotton/attrs_same_name.html", """<p {{ attrs }}></p>""")
+
+        response = self.render("""
+            <c-attrs-same-name class="a" {% if True %}class="b"{% endif %} id="1" />
+            <c-attrs-same-name {% if True %}class="b"{% endif %} class="a" id="2" />
+            <c-attrs-same-name class="a" {% if False %}class="b"{% endif %} id="3" />
+            """)
+        self.assertContains(response, '<p class="b" id="1"></p>')
+        self.assertContains(response, '<p class="b" id="2"></p>')
+        self.assertContains(response, '<p class="a" id="3"></p>')
+
+    def test_double_colon_inside_a_template_tag_matches_one_outside(self):
+        self.create_template("cotton/attrs_colon.html", """<p {{ attrs }}></p>""")
+
+        response = self.render("""
+            <c-attrs-colon ::class="x" ::open />
+            <c-attrs-colon {% if True %}::class="x" ::open{% endif %} />
+            """)
+        self.assertContains(response, '<p :class="x" :open></p>', count=2)
+
+    def test_comment_between_attributes_is_dropped(self):
+        self.create_template("cotton/attrs_comment.html", """<p {{ attrs }}>{{ slot }}</p>""")
+
+        response = self.render("""
+            <c-attrs-comment {# a="1" #} id="i">x</c-attrs-comment>
+            <c-attrs-comment {% comment %}a="1"{% endcomment %} id="i">x</c-attrs-comment>
+            """)
+        self.assertContains(response, '<p id="i">x</p>', count=2)
+
+    def test_nested_components_keep_their_own_attributes(self):
+        self.create_template("cotton/attrs_nested.html", """<p {{ attrs }}>{{ slot }}</p>""")
+
+        response = self.render(
+            """<c-attrs-nested {% if True %}a{% endif %}>"""
+            """<c-attrs-nested {% if True %}b{% endif %} /></c-attrs-nested>"""
+        )
+        self.assertContains(response, "<p a><p b></p></p>")
+
+    def test_attrs_tag_outside_a_component_is_an_error(self):
+        with self.assertRaisesMessage(TemplateSyntaxError, "must be used inside a component"):
+            Template("{% cotton:attrs %}a{% endcotton:attrs %}").render(Context())

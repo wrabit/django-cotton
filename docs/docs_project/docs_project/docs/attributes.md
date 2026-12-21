@@ -66,6 +66,24 @@ To set one from a variable, pass it dynamically:
 
 In `{{ attrs }}` a value of `False` or `None` leaves the attribute out, so `required="False"` can't slip through. When an attribute needs the literal word, as `aria-expanded` does, pass it as a string: `aria-expanded="false"`.
 
+## Template tags between attributes
+
+Template tags and variables can stand between the attributes, as on any HTML element:
+
+```html
+<c-button {% if busy %}disabled{% endif %} class="primary" />
+<c-link {% if url %}hx-get="{{ url }}" hx-trigger="click"{% else %}aria-disabled="true"{% endif %} />
+```
+
+Whatever they render is read as plain attributes, a name or `name="value"`:
+
+- A `:dynamic` attribute is not resolved in there, so keep those outside the tag.
+- Values are text. HTML in a value is escaped, so pass markup through a [slot](c-slot.md).
+- An attribute in a template tag replaces one of the same name on the component tag, whichever comes first.
+- As in HTML, put quotes around a value that comes from a variable.
+
+To hand all of a component's attributes on to another one, use `:attrs="attrs"`, described below. It keeps lists and numbers as they are, while `{{ attrs }}` turns them into text.
+
 ## Passing a dictionary with `:attrs`
 
 `:attrs` takes a dictionary and merges its keys in alongside the other attributes. Useful when a view, or a wrapping component, already holds them:

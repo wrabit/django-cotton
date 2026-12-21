@@ -488,6 +488,32 @@ class CvarTests(CottonTestCase):
 
             self.assertTrue("Action: 'overridden action'" in content)
 
+    def test_cvars_default_is_overridden_by_hyphenated_named_slot(self):
+        self.create_template(
+            "cotton/cvars_hyphenated_slot.html",
+            """
+            <c-vars leading-icon="default icon" />
+
+            Icon: '{{ leading_icon }}'
+            """,
+        )
+
+        self.create_template(
+            "cvars_hyphenated_slot_view.html",
+            """
+            <c-cvars-hyphenated-slot>
+                <c-slot name="leading-icon">star</c-slot>
+            </c-cvars-hyphenated-slot>
+            """,
+            "view/",
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            content = response.content.decode().strip()
+
+            self.assertTrue("Icon: 'star'" in content)
+
     def test_dynamic_cvars_are_not_present_in_attrs_string(self):
         self.create_template(
             "cotton/cvars_dynamic_attrs.html",

@@ -22,7 +22,8 @@ def cotton_slot(parser, token):
 
 class CottonSlotNode(Node):
     def __init__(self, slot_name, nodelist):
-        self.slot_name = slot_name
+        # A slot is read as a variable, so it gets the same name an attribute would
+        self.slot_name = slot_name.replace("-", "_")
         self.nodelist = nodelist
 
     def render(self, context):

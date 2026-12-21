@@ -1006,6 +1006,53 @@ class AttributeInjectionTests(CottonTestCase):
             # The whole payload must be contained in one attribute value
             self.assertRegex(content, r'''placeholder=["']x.+alert\(1\)["']''')
 
+    def test_attribute_names_cannot_inject(self):
+        """The keys of an `:attrs` dictionary are printed as they are, so they must be names"""
+        self.create_template("cotton/injection_name.html", "<input {{ attrs }} />")
+        self.create_template(
+            "cotton/injection_name_outer.html", """<c-injection-name :attrs="attrs" />"""
+        )
+
+        for name in (
+            "x onmouseover=alert(1) y",
+            "x\tonmouseover",
+            "x\nonmouseover",
+            "x/onmouseover",
+            "x=1",
+            "x><script>alert(1)</script",
+            'x"',
+            "x'",
+            "x\x00",
+            "",
+        ):
+            for value in ("v", True):
+                for component in ("injection-name", "injection-name-outer"):
+                    with self.subTest(name=name, value=value, component=component):
+                        template = Template(get_compiled(f'<c-{component} :attrs="extra" />'))
+                        html = template.render(Context({"extra": {name: value, "id": "i"}}))
+                        self.assertEqual(html.strip(), '<input id="i" />')
+
+    def test_attribute_names_with_punctuation_are_kept(self):
+        self.create_template("cotton/punctuated_name.html", "<input {{ attrs }} />")
+        template = Template(get_compiled('<c-punctuated-name :attrs="extra" />'))
+
+        for name in (
+            "data-x",
+            "aria-label",
+            "@click.prevent",
+            ":class",
+            "x-on:keydown.window",
+            "hx-on::after-request",
+            "xlink:href",
+            "[value]",
+            "(click)",
+            "#ref",
+            "größe",
+        ):
+            with self.subTest(name=name):
+                html = template.render(Context({"extra": {name: "v"}}))
+                self.assertEqual(html.strip(), f'<input {name}="v" />')
+
     def test_dynamic_attr_wrapped_in_double_quotes_cannot_inject(self):
         """A value that starts and ends with " is not "already quoted" if it has more quotes inside"""
         self.create_template("cotton/injection_quoted.html", "<input {{ attrs }} />")

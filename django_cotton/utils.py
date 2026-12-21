@@ -89,8 +89,9 @@ def render_component(request, component_name, context=None, **kwargs):
     # Build minimal template using :attrs to pass all attributes at once
     # Note: Keep dots in component_name for folder nesting (e.g., "ui.button" -> cotton/ui/)
     # Cotton's template tag handles the path resolution correctly
-    template_str = f'{{% cotton {component_name} :attrs="cotton_component_attrs" / %}}'
-    template = Template(template_str)
+    # The name is set on the node and never compiled, or template code in it would run
+    template = Template('{% cotton component :attrs="cotton_component_attrs" / %}')
+    template.nodelist[0].component_name = component_name
 
     # Prepare render context (keep original context plus our attrs dict)
     render_context = {**context, "cotton_component_attrs": context}

@@ -119,7 +119,7 @@ class CottonCompiler:
             # cotton:verbatim isnt a real template tag, it's just a way to ignore <c-* tags from being compiled
             r"{%\s*cotton:verbatim\s*%}.*?{%\s*endcotton:verbatim\s*%}|"
             # Ignore both forms of comments
-            r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}|"
+            r"{%\s*comment(?:\s.*?)?%}.*?{%\s*endcomment\s*%}|{#.*?#}|"
             # Ignore django template tags and variables
             r"{{.*?}}|{%.*?%})",
             re.DOTALL,

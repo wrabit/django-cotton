@@ -913,3 +913,20 @@ class CvarTests(CottonTestCase):
 
         with self.assertRaisesMessage(TemplateSyntaxError, "only 'class' can be merged"):
             get_rendered("<c-merged-style />")
+
+    def test_cvars_in_a_comment_with_a_note_is_not_applied(self):
+        self.create_template(
+            "cotton/commented_cvars.html",
+            """
+            {% comment "usage" %}
+                <c-vars title="Example" />
+            {% endcomment %}
+            <h1>{{ title }}</h1>
+            """,
+        )
+        self.create_template("commented_cvars_view.html", "<c-commented-cvars />", "view/")
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+
+            self.assertContains(response, "<h1></h1>")

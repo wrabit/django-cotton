@@ -1,4 +1,6 @@
-from django.test import override_settings
+from django.template import Context, Engine, RequestContext, engines
+from django.test import RequestFactory, override_settings
+from django.test.signals import template_rendered
 
 from django_cotton.tests.utils import CottonTestCase
 
@@ -214,3 +216,94 @@ class ContextIsolationTests(CottonTestCase):
             f"Expected processor to fire exactly once, got {ProcessorCallCounter.count}. "
             "Processor snapshot must propagate through nested isolated components.",
         )
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_isolated_component_respects_autoescape_off(self):
+        self.create_template("cotton/raw.html", "{{ value }}")
+        self.create_template(
+            "autoescape_view.html",
+            """{% autoescape off %}<c-raw :value="markup" />{% endautoescape %}""",
+            "view/",
+            context={"markup": "<i>raw</i>"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, "<i>raw</i>")
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_isolated_context_inherits_what_include_only_inherits(self):
+        """Django's `{% include ... only %}` is the oracle for what an isolated
+        context must still inherit from its parent (request, autoescape,
+        use_l10n, use_tz), so a rewrite that drops any of it fails here."""
+        self.create_template("cotton/probe.html", "probe")
+        self.create_template("native_probe.html", "probe")
+        self.create_template(
+            "probe_view.html",
+            """
+            {% load l10n tz %}
+            {% autoescape off %}{% localize off %}{% localtime off %}
+                <c-probe />
+                {% include "native_probe.html" only %}
+            {% endlocaltime %}{% endlocalize %}{% endautoescape %}
+            """,
+            "view/",
+        )
+
+        # Left out of the comparison: the variables, the render state,
+        # cotton's own bookkeeping, the bound template (a component is bound
+        # to its own) and the processors a RequestContext was created with.
+        not_compared = {
+            "dicts",
+            "render_context",
+            "_cotton_processor_snapshot",
+            "template",
+            "template_name",
+            "_processors",
+        }
+        inherited = {}
+
+        def record_inherited(sender, template, context, **kwargs):
+            inherited[template.name] = {
+                name: value for name, value in vars(context).items() if name not in not_compared
+            }
+
+        template_rendered.connect(record_inherited)
+        self.addCleanup(template_rendered.disconnect, record_inherited)
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            self.client.get("/view/")
+
+        self.assertEqual(inherited["cotton/probe.html"], inherited["native_probe.html"])
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_isolated_component_resolves_templates_with_its_own_engine(self):
+        """The page may come from another engine, which can't find the
+        templates the component includes."""
+        self.create_template("cotton/host.html", "{% include 'part.html' %}")
+        self.create_template("part.html", "part")
+        other_engine = Engine(builtins=["django_cotton.templatetags.cotton"])
+
+        page = other_engine.from_string("{% cotton host / %}")
+
+        self.assertEqual(page.render(Context()), "part")
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_isolated_component_renders_from_an_unbound_request_context(self):
+        """Rendering a nodelist directly skips the binding `Template.render` does."""
+        self.create_template("cotton/echo.html", "{{ value }}")
+        page = engines["django"].from_string("{% cotton echo value='ok' / %}").template
+
+        output = page.nodelist.render(RequestContext(RequestFactory().get("/")))
+
+        self.assertEqual(output, "ok")
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_missing_variable_log_names_the_isolated_component(self):
+        self.create_template("cotton/missing.html", "{{ nope }}")
+        page = engines["django"].from_string("{% cotton missing / %}")
+
+        with self.assertLogs("django.template", "DEBUG") as logs:
+            page.render()
+
+        self.assertIn("'cotton/missing.html'", logs.records[0].getMessage())

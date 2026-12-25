@@ -395,7 +395,16 @@ class CottonComponentNode(Node):
         # component (which would re-fire every processor — see issue #269).
         processor_snapshot = self._get_processor_snapshot(original_context)
 
-        new_context = Context()
+        # Carry over what the template engine reads off the context itself.
+        # Not `original_context.new()`: it copies the whole context, with the
+        # caller's bound template, just to keep these four attributes.
+        new_context = Context(
+            autoescape=original_context.autoescape,
+            use_l10n=original_context.use_l10n,
+            use_tz=original_context.use_tz,
+        )
+        if hasattr(original_context, "request"):
+            new_context.request = original_context.request
         if processor_snapshot is not None:
             new_context.dicts.append(processor_snapshot)
         new_context.dicts.append(component_state)

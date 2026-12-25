@@ -391,18 +391,19 @@ class CottonComponentNode(Node):
     def _create_partial_context(self, original_context, component_state):
         # Smart Isolation: block parent template scope, but preserve context
         # processor output. We reuse the processor snapshot from the parent
-        # RequestContext rather than building a new RequestContext per
+        # RequestContext rather than binding a new RequestContext per
         # component (which would re-fire every processor — see issue #269).
         processor_snapshot = self._get_processor_snapshot(original_context)
 
-        new_context = Context()
+        # new() keeps what the template engine reads off the context itself
+        # (request, autoescape, use_l10n, use_tz), as `{% include ... only %}` does
+        new_context = original_context.new()
         if processor_snapshot is not None:
             new_context.dicts.append(processor_snapshot)
         new_context.dicts.append(component_state)
 
-        # Propagate the snapshot through nested isolated components so
-        # children can reuse it instead of looking back at a RequestContext
-        # they no longer have access to.
+        # Keep the snapshot on the context for nested isolated components:
+        # new() leaves the processor output out of the context itself.
         new_context._cotton_processor_snapshot = processor_snapshot
         return new_context
 

@@ -31,6 +31,11 @@ For example, `<c-my-button />` resolves to:
 
 When set to `True`, every component is rendered with **Smart Isolation**: it cannot see variables from the surrounding parent template (preventing accidental context leaks), but it does still receive global context-processor output such as `request`, `user`, `messages`, `perms` and any of your own custom processors.
 
+Only variables are isolated. As with Django's `{% include ... only %}`, an isolated component still:
+
+- honours the enclosing `{% autoescape %}`, `{% localize %}` and `{% localtime %}` blocks;
+- supports tags that read the request, such as `{% querystring %}`.
+
 Processor output is captured once per request and reused across every component on the page, so there are no extra processor invocations regardless of how many components you render.
 
 For **total isolation** (block context processors too), add the `only` flag to an individual component.

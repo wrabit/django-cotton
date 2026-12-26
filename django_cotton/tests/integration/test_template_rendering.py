@@ -208,9 +208,13 @@ class TemplateRenderingTests(CottonTestCase):
             "view/",
         )
 
-        with self.settings(ROOT_URLCONF=self.url_conf()):
-            response = self.client.get("/view/", data={"foo": "bar"})
-            self.assertContains(response, "?foo=bar")
+        for isolate in (False, True):
+            with self.subTest(COTTON_ISOLATE_BY_DEFAULT=isolate):
+                with self.settings(
+                    ROOT_URLCONF=self.url_conf(), COTTON_ISOLATE_BY_DEFAULT=isolate
+                ):
+                    response = self.client.get("/view/", data={"foo": "bar"})
+                    self.assertContains(response, "?foo=bar")
 
     def test_cvars_isnt_changing_global_context(self):
         self.create_template(

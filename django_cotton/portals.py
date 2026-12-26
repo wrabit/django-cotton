@@ -75,8 +75,8 @@ def resolve(output: str, cotton_data: dict) -> str:
 def is_root_render(context) -> bool:
     """True for the outermost `Template.render` of a page. Nested renders either
     carry the bound template (include, extends, non-isolated components) or the
-    shared `cotton_data` (isolated components get a fresh Context, but cotton
-    passes `cotton_data` into it)."""
+    shared `cotton_data` (isolated components, into whose context cotton
+    passes `cotton_data`)."""
     return context.template is None and "cotton_data" not in context
 
 

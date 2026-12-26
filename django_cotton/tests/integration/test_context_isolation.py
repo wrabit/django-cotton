@@ -1,4 +1,5 @@
 from django.test import override_settings
+from django.test.signals import template_rendered
 
 from django_cotton.tests.utils import CottonTestCase
 
@@ -214,3 +215,54 @@ class ContextIsolationTests(CottonTestCase):
             f"Expected processor to fire exactly once, got {ProcessorCallCounter.count}. "
             "Processor snapshot must propagate through nested isolated components.",
         )
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_isolated_component_respects_autoescape_off(self):
+        self.create_template("cotton/raw.html", "{{ value }}")
+        self.create_template(
+            "autoescape_view.html",
+            """{% autoescape off %}<c-raw :value="markup" />{% endautoescape %}""",
+            "view/",
+            context={"markup": "<i>raw</i>"},
+        )
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            response = self.client.get("/view/")
+            self.assertContains(response, "<i>raw</i>")
+
+    @override_settings(COTTON_ISOLATE_BY_DEFAULT=True)
+    def test_isolated_context_inherits_what_include_only_inherits(self):
+        """Django's `{% include ... only %}` is the oracle for what an isolated
+        context must still inherit from its parent (request, autoescape,
+        use_l10n, use_tz), so a rewrite that drops any of it fails here."""
+        self.create_template("cotton/probe.html", "probe")
+        self.create_template("native_probe.html", "probe")
+        self.create_template(
+            "probe_view.html",
+            """
+            {% load l10n tz %}
+            {% autoescape off %}{% localize off %}{% localtime off %}
+                <c-probe />
+                {% include "native_probe.html" only %}
+            {% endlocaltime %}{% endlocalize %}{% endautoescape %}
+            """,
+            "view/",
+        )
+
+        # Left out of the comparison: the variables, the render state (a
+        # separate copy in each context) and cotton's own bookkeeping.
+        not_compared = {"dicts", "render_context", "_cotton_processor_snapshot"}
+        inherited = {}
+
+        def record_inherited(sender, template, context, **kwargs):
+            inherited[template.name] = {
+                name: value for name, value in vars(context).items() if name not in not_compared
+            }
+
+        template_rendered.connect(record_inherited)
+        self.addCleanup(template_rendered.disconnect, record_inherited)
+
+        with self.settings(ROOT_URLCONF=self.url_conf()):
+            self.client.get("/view/")
+
+        self.assertEqual(inherited["cotton/probe.html"], inherited["native_probe.html"])

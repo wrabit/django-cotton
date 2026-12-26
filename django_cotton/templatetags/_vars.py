@@ -84,6 +84,8 @@ class CottonVarsNode(Node):
     def extract_vars(self, context: "Context", attrs: Attrs, slots: dict[str, str]) -> dict[str, Any]:
         """Extract and process vars, returning a dict of resolved values."""
         vars = {}
+        # Compare snake_case names, as `data-id` and `data_id` are the same variable
+        passed = {k.replace("-", "_") for k in attrs.exclude_unprocessable()}
 
         for var in self._prepared_vars:
             attrs.exclude_from_string_output(var.exclude_key)
@@ -97,7 +99,7 @@ class CottonVarsNode(Node):
                 continue
 
             # Parent already set this attr, skip the default
-            if var.key in attrs.exclude_unprocessable():
+            if var.accessible_key in passed:
                 continue
             # Slot content overrides the default
             if var.accessible_key in slots:

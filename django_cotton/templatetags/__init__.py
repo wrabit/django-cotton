@@ -105,7 +105,7 @@ class Attrs(Mapping):
         for k, v in self._attrs.items():
             # False and None leave the attribute out, so required="False" can't
             # happen; the browser would read that as required.
-            if k in self._exclude_from_str or v is None or v is False:
+            if k.replace("-", "_") in self._exclude_from_str or v is None or v is False:
                 continue
             parts.append(k if v is True else f"{k}={ensure_quoted(v)}")
         return mark_safe(" ".join(parts))
@@ -137,7 +137,12 @@ class Attrs(Mapping):
         return self._attrs
 
     def attrs_dict(self):
-        return {k: v for k, v in self._attrs.items() if k not in self._exclude_from_str}
+        # Compare snake_case names, as `data-id` and `data_id` are the same variable
+        return {
+            k: v
+            for k, v in self._attrs.items()
+            if k.replace("-", "_") not in self._exclude_from_str
+        }
 
     def unprocessable(self, key):
         self._unprocessable.append(key)
@@ -148,7 +153,7 @@ class Attrs(Mapping):
         return {k: v for k, v in self._attrs.items() if k not in self._unprocessable}
 
     def exclude_from_string_output(self, key):
-        self._exclude_from_str.add(key)
+        self._exclude_from_str.add(key.replace("-", "_"))
 
     def make_attrs_accessible(self):
         return {k.replace("-", "_"): v for k, v in self._attrs.items()}

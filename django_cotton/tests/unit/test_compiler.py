@@ -58,6 +58,15 @@ class CompilerUnitTests(unittest.TestCase):
         result = self.compiler.process(source)
         self.assertEqual(result, source)
 
+    def test_ignore_cotton_tags_in_django_comments_with_a_note(self):
+        for source in (
+            '{% comment "usage" %}<c-test_button />{% endcomment %}',
+            "{% comment 'usage' %}<c-vars title=\"Example\" />{% endcomment %}",
+            "{% comment TODO %}<c-slot></c-slot>{% endcomment %}",
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(self.compiler.process(source), source)
+
     def test_ignore_components_in_django_verbatim(self):
         source = '{% verbatim %}<c-test_button />{% endverbatim %}'
         result = self.compiler.process(source)

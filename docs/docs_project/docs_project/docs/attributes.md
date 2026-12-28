@@ -78,6 +78,8 @@ In `{{ attrs }}` a value of `False` or `None` leaves the attribute out, so `requ
 <c-inner :attrs="attrs">{{ slot }}</c-inner>
 ```
 
+`{{ attrs }}` leaves out a key that is not a valid attribute name, such as one with a space, a quote or a `>` in it. Still, only pass on keys you know: `onclick` is a valid name.
+
 See [attribute proxying](attribute-proxying.md).
 
 ## Alpine's `:` shorthand {#alpine}

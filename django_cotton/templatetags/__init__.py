@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Set, Any, Dict, List, Tuple
 
@@ -15,6 +16,10 @@ from django.template.engine import Engine
 from django.utils.safestring import mark_safe
 
 from django_cotton.utils import ensure_quoted
+
+# What HTML allows in an attribute name. Escaping is no help for the rest, a space
+# or a slash is enough to start another attribute.
+_ATTR_NAME = re.compile(r"[^\s\"'<>/=\x00-\x1f\x7f-\x9f]+")
 
 
 class InlineTemplate:
@@ -106,6 +111,9 @@ class Attrs(Mapping):
             # False and None leave the attribute out, so required="False" can't
             # happen; the browser would read that as required.
             if k in self._exclude_from_str or v is None or v is False:
+                continue
+            # Names come from the keys of an `:attrs` dictionary, so they can be user input
+            if not _ATTR_NAME.fullmatch(str(k)):
                 continue
             parts.append(k if v is True else f"{k}={ensure_quoted(v)}")
         return mark_safe(" ".join(parts))

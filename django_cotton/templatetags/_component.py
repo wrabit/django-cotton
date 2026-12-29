@@ -12,6 +12,7 @@ from django.core.signals import setting_changed
 from django.template import Library, TemplateDoesNotExist
 from django.template.base import (
     Node,
+    NodeList,
     Variable,
     VariableDoesNotExist,
     TemplateSyntaxError,
@@ -243,6 +244,10 @@ class CottonComponentNode(Node):
     # so production keeps the cache while dev always re-extracts a new template.
     _vars_node_cache: "weakref.WeakKeyDictionary[Any, list[Node]]" = weakref.WeakKeyDictionary()
 
+    # {% extends %} collects the blocks of a template through these, so that
+    # {{ block.super }} works for a block inside an attribute.
+    child_nodelists = ("nodelist", "attrs_nodelist")
+
     def __init__(
         self,
         component_name,
@@ -257,6 +262,12 @@ class CottonComponentNode(Node):
         self.only = only
         self.active_library = active_library
         self._prepared_attrs = _prepare_attrs(attrs, active_library)
+        self.attrs_nodelist = NodeList(
+            node
+            for attr in self._prepared_attrs
+            if isinstance(attr.compiled, InlineTemplate)
+            for node in attr.compiled.nodelist
+        )
         # Maps requested template path -> resolved path ('<name>.html' or the
         # '<name>/index.html' fallback); see _get_cached_template.
         self._resolved_paths = {}

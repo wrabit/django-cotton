@@ -12,7 +12,7 @@ render_component(request, "ui.button", label="Save", pk=123)
 render_component(request, "settings.user-row", {"user": user}, extra_class="highlight")
 ```
 
-- `component_name` uses the same naming as the tag: dots for folders, hyphens for underscores. `"ui.button"` is `cotton/ui/button.html`.
+- `component_name` uses the same naming as the tag: dots for folders, hyphens for underscores. `"ui.button"` is `cotton/ui/button.html`. It is only ever used to look up a template, and raises `TemplateDoesNotExist` if there is none.
 - `context` and keyword arguments both become attributes on the component. Keyword arguments win on a clash.
 - The component renders with a `RequestContext`, so context processors apply.
 

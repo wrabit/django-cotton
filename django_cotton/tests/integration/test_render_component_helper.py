@@ -1,5 +1,6 @@
 from django_cotton.tests.utils import CottonTestCase
 from django_cotton import render_component
+from django.template import TemplateDoesNotExist
 from django.test import RequestFactory
 
 
@@ -183,3 +184,38 @@ class TestRenderComponentHelper(CottonTestCase):
         self.assertIn('id="email"', rendered)
         self.assertIn("Email Address", rendered)
         self.assertIn('value="test@example.com"', rendered)
+
+    def test_component_name_is_not_compiled(self):
+        """A name taken from the request must not be able to run template code."""
+        self.create_template("cotton/named_box.html", "<div>{{ title }}</div>")
+        self.create_template("named_private.html", "PRIVATE")
+
+        for name in (
+            'named-box / %}{% include "named_private.html" %}{% cotton named-box',
+            'named-box %}{% endcotton %}{% include "named_private.html" %}{% cotton named-box',
+            "named-box / %}{{ request.META.SERVER_NAME }}{% cotton named-box",
+            'named-box onclick="x"',
+            "named-box only",
+            "../named_private",
+            "",
+        ):
+            with self.subTest(name=name):
+                with self.assertRaises(TemplateDoesNotExist):
+                    render_component(self.request, name, {"title": "t"})
+
+    def test_component_name_for_a_dynamic_component(self):
+        self.create_template("cotton/named_dynamic.html", "<div {{ attrs }}>{{ title }}</div>")
+
+        rendered = render_component(
+            self.request, "component", {"is": "named-dynamic", "title": "t"}
+        )
+
+        self.assertEqual(rendered.strip(), '<div title="t">t</div>')
+
+    def test_component_name_does_not_leak_into_the_next_render(self):
+        self.create_template("cotton/named_one.html", "one")
+        self.create_template("cotton/named_two.html", "two")
+
+        rendered = [render_component(self.request, n) for n in ("named-one", "named-two") * 2]
+
+        self.assertEqual(rendered, ["one", "two", "one", "two"])

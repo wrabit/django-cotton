@@ -1,3 +1,4 @@
+import time
 import unittest
 
 from django_cotton.compiler_regex import CottonCompiler
@@ -204,3 +205,95 @@ class CompilerUnitTests(unittest.TestCase):
         self.assertIn('count=42', compiled)
         self.assertNotIn('enabled="True"', compiled)
         self.assertNotIn('count="42"', compiled)
+
+    def test_template_tag_between_attrs_moves_into_attrs_tag(self):
+        compiled = get_compiled('<c-test {% if busy %}disabled{% endif %} class="a" />')
+        self.assertEqual(
+            compiled,
+            '{% cotton test class="a" %}{% cotton:attrs %}{% if busy %}disabled{% endif %}'
+            "{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_template_tag_right_after_a_quoted_value(self):
+        compiled = get_compiled('<c-test {% if x %}a="1"{% else %}b="2 3"{% endif %}>t</c-test>')
+        self.assertEqual(
+            compiled,
+            '{% cotton test %}{% cotton:attrs %}{% if x %}a="1" {% else %}b="2 3" {% endif %}'
+            "{% endcotton:attrs %}t{% endcotton %}",
+        )
+
+    def test_attrs_around_template_tags_stay_on_the_component(self):
+        compiled = get_compiled(
+            '<c-test :items="rows" {% if a %} x {% endif %} :count="n" {{ extra }} only />'
+        )
+        self.assertEqual(
+            compiled,
+            '{% cotton test :items="rows" :count="n" only %}{% cotton:attrs %}'
+            "{% if a %} x {% endif %} {{ extra }}{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_attributes_without_a_space_between_them(self):
+        self.assertEqual(
+            get_compiled("""<c-test a="1"b='2'c d=3 />"""),
+            """{% cotton test a="1" b='2' c d=3 %}{% endcotton %}""",
+        )
+
+    def test_template_tag_in_a_value_stays_in_the_value(self):
+        source = '<c-test a={{ a }} b="{% if x %}1{% endif %}" c={% if x %}1{% endif %} />'
+        self.assertEqual(
+            get_compiled(source),
+            '{% cotton test a={{ a }} b="{% if x %}1{% endif %}" c={% if x %}1{% endif %} %}'
+            "{% endcotton %}",
+        )
+
+    def test_unquoted_value_that_opens_a_block_moves_with_the_block(self):
+        """The block would be cut in half if only its tail were moved."""
+        compiled = get_compiled('<c-test id="i" a={% if x %}1 b{% endif %} c />')
+        self.assertEqual(
+            compiled,
+            '{% cotton test id="i" c %}{% cotton:attrs %}a={% if x %}1 b{% endif %}'
+            "{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_nested_blocks_between_attributes_stay_together(self):
+        compiled = get_compiled(
+            '<c-test {% if x %}{% if y %}a{% endif %} b="1"{% else %}c{% endif %} d />'
+        )
+        self.assertEqual(
+            compiled,
+            '{% cotton test d %}{% cotton:attrs %}{% if x %}{% if y %}a{% endif %} b="1" '
+            "{% else %}c{% endif %}{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_stray_characters_after_a_quoted_value_are_tolerated(self):
+        for source, expected in (
+            ("""<c-test a="1"" b />""", """{% cotton test a="1" b %}{% endcotton %}"""),
+            ("""<c-test a="1"b"c" />""", """{% cotton test a="1" b c %}{% endcotton %}"""),
+            ("""<c-test a='it's' />""", """{% cotton test a='it' s %}{% endcotton %}"""),
+            ("""<c-test a="1"= b />""", """{% cotton test a="1" b %}{% endcotton %}"""),
+        ):
+            with self.subTest(source=source):
+                self.assertEqual(get_compiled(source), expected)
+
+    def test_self_closing_right_after_an_attribute_without_a_space(self):
+        self.assertEqual(
+            get_compiled('<c-test a="1"b/>'), '{% cotton test a="1" b %}{% endcotton %}'
+        )
+        self.assertEqual(
+            get_compiled('<c-test a="1"{% if x %} b{% endif %}/>'),
+            '{% cotton test a="1" %}{% cotton:attrs %}{% if x %} b{% endif %}'
+            "{% endcotton:attrs %}{% endcotton %}",
+        )
+
+    def test_unclosed_tag_is_rejected_quickly(self):
+        """Each attribute used to match two ways, so 24 of them took 2**24 steps."""
+        for name, source in (
+            ("quoted", "<c-test " + 'a="1" ' * 24),
+            ("without spaces", '<c-test a="1"' + 'b="2"' * 2000),
+            ("one long name", '<c-test a="1"' + "b" * 5000),
+            ("whitespace", "<c-test" + " " * 40000),
+        ):
+            with self.subTest(name):
+                start = time.perf_counter()
+                self.assertEqual(get_compiled(source), source)
+                self.assertLess(time.perf_counter() - start, 1)

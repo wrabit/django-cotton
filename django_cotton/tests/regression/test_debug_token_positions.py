@@ -4,7 +4,10 @@ cotton tokenizer used to leave it as None on cotton tags (a TypeError hid the
 real error) and relative to a chunk on the tokens after one.
 """
 
+from unittest import mock
+
 from django.template import Context, Engine, TemplateDoesNotExist, TemplateSyntaxError
+from django.urls import NoReverseMatch
 
 from django_cotton.tests.utils import CottonTestCase, get_compiled
 
@@ -31,3 +34,16 @@ class DebugTokenPositionTests(CottonTestCase):
         debug = cm.exception.template_debug
         self.assertEqual(debug["during"], "{{ value|no_such_filter }}")
         self.assertEqual(debug["line"], 2)
+
+    def test_error_in_attribute_keeps_original_exception(self):
+        self.create_template("cotton/debug_link.html", "<a {{ attrs }}></a>")
+        engine = Engine.get_default()
+
+        for attr in ("href", ":href"):
+            with self.subTest(attr=attr), mock.patch.object(engine, "debug", True):
+                source = get_compiled(f'<c-debug-link {attr}="{{% url nope %}}" />')
+
+                with self.assertRaises(NoReverseMatch) as cm:
+                    engine.from_string(source).render(Context({}))
+
+                self.assertEqual(cm.exception.template_debug["during"], "{% url nope %}")

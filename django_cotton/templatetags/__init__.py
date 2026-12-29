@@ -26,7 +26,9 @@ class InlineTemplate:
         self.nodelist = nodelist
 
     def render(self, context):
-        with context.render_context.push_state(self):
+        # An attribute is part of the template it is written in: {% cycle %} and
+        # {% block %} keep their state in that template's render_context.
+        with context.render_context.push_state(self, isolated_context=False):
             if context.template is None:
                 with context.bind_template(self):
                     context.template_name = self.name

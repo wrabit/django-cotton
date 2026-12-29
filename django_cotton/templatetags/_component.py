@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import functools
+import re
 import warnings
 import weakref
 from enum import IntEnum
@@ -85,6 +86,12 @@ setting_changed.connect(_clear_settings_caches)
 
 _MISSING = object()
 
+# How a Python literal can start. literal_eval() compiles its input, so it is not
+# worth calling for plain text like a label or a URL.
+_LITERAL_START_RE = re.compile(
+    r"""\s*(?:[\d+\-.(\[{'"]|[bru]{1,2}['"]|(?:True|False|None|set)\b)""", re.IGNORECASE
+)
+
 
 class AttrKind(IntEnum):
     BOOLEAN = 0
@@ -121,10 +128,13 @@ class PreparedValue:
         if not isinstance(raw, str) or not raw:
             return
 
-        try:
-            self._variable = Variable(raw)
-        except (TypeError, TemplateSyntaxError):
-            pass  # Not a valid variable expression, will try other resolvers
+        # A list, dict, tuple or template tag is never the name of a variable. Looking
+        # it up anyway would raise and catch several exceptions on every render.
+        if raw[0] not in "[{(":
+            try:
+                self._variable = Variable(raw)
+            except (TypeError, TemplateSyntaxError):
+                pass  # Not a valid variable expression, will try other resolvers
 
         if "{{" in raw or "{%" in raw:
             try:
@@ -160,6 +170,8 @@ class PreparedValue:
             try:
                 rendered = self._template.render(context)
                 if rendered != self.raw:
+                    if not _LITERAL_START_RE.match(rendered):
+                        return rendered
                     try:
                         return ast.literal_eval(rendered)
                     except (ValueError, SyntaxError):

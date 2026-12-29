@@ -9,6 +9,7 @@ from django.template.base import (
     Lexer,
     Origin,
     Parser,
+    Template,
     UNKNOWN_SOURCE,
 )
 from django.template.engine import Engine
@@ -18,6 +19,9 @@ from django_cotton.utils import ensure_quoted
 
 
 class InlineTemplate:
+    # Django calls this on the template being rendered when a tag raises in debug mode
+    get_exception_info = Template.get_exception_info
+
     def __init__(self, template_string: str, nodelist, engine, origin=None, name=None):
         self.name = name
         self.origin = origin or Origin(UNKNOWN_SOURCE)

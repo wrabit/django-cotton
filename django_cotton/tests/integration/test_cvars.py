@@ -913,3 +913,46 @@ class CvarTests(CottonTestCase):
 
         with self.assertRaisesMessage(TemplateSyntaxError, "only 'class' can be merged"):
             get_rendered("<c-merged-style />")
+
+    def test_cvars_leave_attrs_whatever_the_hyphenation(self):
+        # `data-id` and `data_id` are the same variable, so declaring either keeps both out of attrs
+        self.create_template(
+            "cotton/hyph_snake.html", '<c-vars data_id="d" /><i {{ attrs }}>{{ data_id }}</i>'
+        )
+        self.create_template(
+            "cotton/hyph_kebab.html", '<c-vars data-id="d" /><i {{ attrs }}>{{ data_id }}</i>'
+        )
+        self.create_template(
+            "cotton/hyph_empty.html", "<c-vars data_id /><i {{ attrs }}>{{ data_id }}</i>"
+        )
+        for name in ("hyph-snake", "hyph-kebab", "hyph-empty"):
+            for passed in ("data_id", "data-id"):
+                with self.subTest(name=name, passed=passed):
+                    rendered = get_rendered(f'<c-{name} {passed}="x" title="t" />')
+                    self.assertHTMLEqual(rendered, '<i title="t">x</i>')
+
+    def test_cvars_leave_passed_down_attrs_whatever_the_hyphenation(self):
+        self.create_template(
+            "cotton/hyph_pass.html", '<c-vars data_id="d" /><c-hyph-plain :attrs="attrs" />'
+        )
+        self.create_template("cotton/hyph_plain.html", "<i {{ attrs }}></i>")
+        for passed in ("data_id", "data-id"):
+            with self.subTest(passed=passed):
+                rendered = get_rendered(f'<c-hyph-pass {passed}="x" title="t" />')
+                self.assertHTMLEqual(rendered, '<i title="t"></i>')
+
+    def test_cvars_skip_the_default_the_parent_passed(self):
+        def boom():
+            raise AssertionError("default resolved")
+
+        self.create_template(
+            "cotton/skip_static.html", '<c-vars data-id="{{ boom }}" /><i>{{ data_id }}</i>'
+        )
+        self.create_template(
+            "cotton/skip_dynamic.html", '<c-vars :data-id="boom" /><i>{{ data_id }}</i>'
+        )
+        for name in ("skip-static", "skip-dynamic"):
+            for passed in ("data_id", "data-id"):
+                with self.subTest(name=name, passed=passed):
+                    rendered = get_rendered(f'<c-{name} {passed}="x" />', {"boom": boom})
+                    self.assertHTMLEqual(rendered, "<i>x</i>")

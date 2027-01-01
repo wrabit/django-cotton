@@ -15,6 +15,9 @@ def eval_string(value):
 
 def ensure_quoted(value):
     value = str(value)
+    if '"' not in value:
+        return '"' + value + '"'  # the common case; no branch below applies
+
     if len(value) >= 2 and value[0] == value[-1] == '"' and '"' not in value[1:-1]:
         return value  # already quoted
 

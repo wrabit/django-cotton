@@ -12,7 +12,7 @@ from django.template.base import (
     UNKNOWN_SOURCE,
 )
 from django.template.engine import Engine
-from django.utils.safestring import mark_safe
+from django.utils.safestring import SafeString
 
 from django_cotton.utils import ensure_quoted
 
@@ -108,7 +108,7 @@ class Attrs(Mapping):
             if k in self._exclude_from_str or v is None or v is False:
                 continue
             parts.append(k if v is True else f"{k}={ensure_quoted(v)}")
-        return mark_safe(" ".join(parts))
+        return SafeString(" ".join(parts))
 
     def __getitem__(self, key):
         return self._attrs[key]

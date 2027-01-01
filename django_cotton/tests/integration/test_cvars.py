@@ -518,7 +518,7 @@ class CvarTests(CottonTestCase):
         self.create_template(
             "cotton/cvars_dynamic_attrs.html",
             """
-            <c-vars :disabled />
+            <c-vars :disabled="False" />
 
             Attrs: '{{ attrs }}'
             """,
@@ -528,7 +528,7 @@ class CvarTests(CottonTestCase):
         self.create_template(
             "cvars_dynamic_attrs_view.html",
             """
-            <c-cvars-dynamic-attrs />
+            <c-cvars-dynamic-attrs :disabled="True" />
             """,
             "view/",
         )
